@@ -71,3 +71,28 @@ Notes
 Примітки
 - submissions.json зберігає відповіді у файл. Для продакшену краще використовувати базу даних.
 - Не публікуйте SMTP-облікові дані у відкритому вигляді. Використовуйте secrets на хості.
+
+---
+
+# Deployment (Suggested)
+
+Option A — Render / similar (quick)
+- In service settings:
+  - Build Command: npm --prefix quiz ci
+  - Start Command: npm --prefix quiz start
+  - Root directory: / (repository root)
+  - Set environment variables: PORT, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, RECEIVER_EMAIL
+
+Option B — Heroku
+- Add a Procfile in repository root (already present):
+  web: npm start
+- Set config vars via dashboard: PORT, SMTP_* and RECEIVER_EMAIL
+- Push to Heroku remote
+
+Option C — Docker
+- Dockerfile included. Build and run:
+  docker build -t quiz-app .
+  docker run -e PORT=3000 -e SMTP_USER=... -e SMTP_PASS=... -p 3000:3000 quiz-app
+
+Notes
+- If your host deploys from repo root, the root package.json and Procfile ensure the quiz subfolder is installed and started automatically (postinstall runs npm --prefix quiz ci and start runs npm --prefix quiz start).
