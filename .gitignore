@@ -1,0 +1,12 @@
+node_modules/
+**/node_modules/
+.env
+*.log
+submissions.json
+wwwroot/audio/*.mp3
+.DS_Store
+.pm2
+npm-debug.log
+.vscode/
+.idea/
+.vs/

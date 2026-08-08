@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Вікторина</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Вікторина</h1>
+      <p>Оберіть модуль та почніть тестування. Увесь інтерфейс — українською.</p>
+    </header>
+
+    <section id="start" class="card">
+      <label for="tgId">Введіть ваш Telegram айді (псевдонім):</label>
+      <input id="tgId" type="text" placeholder="Наприклад: @ivan123" />
+      <div class="modules">
+        <button class="module-btn" data-module="1">Модуль 1 — Аніме (легко)</button>
+        <button class="module-btn" data-module="2">Модуль 2 — Гік-культура (середній)</button>
+        <button class="module-btn" data-module="3">Модуль 3 — Косплей (складний)</button>
+        <button class="module-btn" data-module="4">Модуль 4 — Ігри та Assassin’s Creed (адська)</button>
+      </div>
+      <button id="startTest" class="primary">Почати тестування</button>
+    </section>
+
+    <section id="quiz" class="hidden">
+      <div id="bg-animation" class="bg-animation"></div>
+      <div id="questionCard" class="card animated">
+        <div id="qHeader">
+          <h2 id="moduleTitle"></h2>
+          <div id="qNav">
+            <button id="prevBtn">Попереднє</button>
+            <button id="nextBtn">Наступне</button>
+          </div>
+        </div>
+        <div id="questionBody"></div>
+        <div id="moduleComplete" class="hidden">
+          <p>Модуль завершено. Після переходу на наступний модуль повернення до цього модуля неможливе.</p>
+          <button id="goNextModule">Перейти до наступного модуля</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="finished" class="hidden card">
+      <h2>Тест завершено</h2>
+      <p id="finalSummary"></p>
+      <p>Результат буде відправлено на пошту організатора разом з вашим нікнеймом (Telegram ID).</p>
+    </section>
+
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
