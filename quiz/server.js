@@ -41,8 +41,51 @@ const SMTP_USER = process.env.SMTP_USER;
 const SMTP_PASS = process.env.SMTP_PASS;
 
 let transporter = null;
-if(SMTP_HOST && SMTP_USER && SMTP_PASS){
-  transporter = nodemailer.createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:false,auth:{user:SMTP_USER,pass:SMTP_PASS}});
+
+// Создаём транспортёр динамически и пробуем несколько конфигураций (порт 587 с STARTTLS, затем 465 TLS).
+async function getSmtpTransporter(){
+  if(transporter) return transporter;
+  if(!(SMTP_HOST && SMTP_USER && SMTP_PASS)) return null;
+
+  const tryCreate = async (opts) => {
+    try{
+      const t = nodemailer.createTransport(opts);
+      // verify с таймаутом
+      await t.verify();
+      return t;
+    }catch(err){
+      console.error('transporter verify error', err && err.message || err);
+      return null;
+    }
+  };
+
+  // Попытка 1: стандартный 587, STARTTLS
+  const portNum = Number(SMTP_PORT) || 587;
+  const opts1 = {
+    host: SMTP_HOST,
+    port: portNum,
+    secure: portNum===465, // если порт 465 — используем TLS
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    requireTLS: true,
+    tls: { rejectUnauthorized: false },
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 20000
+  };
+
+  transporter = await tryCreate(opts1);
+  if(transporter) return transporter;
+
+  // Если первая попытка не прошла и это gmail, попробуем порт 465 с secure=true
+  if((SMTP_HOST || '').includes('gmail') && portNum !== 465){
+    const opts2 = Object.assign({}, opts1, { port: 465, secure: true });
+    transporter = await tryCreate(opts2);
+    if(transporter) return transporter;
+  }
+
+  // Ничего не получилось
+  transporter = null;
+  return null;
 }
 
 // API: віддає питання (без правильних відповідей)
@@ -210,16 +253,11 @@ app.post('/api/submit', async (req,res)=>{
   let mailSent = false;
   let mailError = null;
   // если транспортер не сконфигурирован, попробуем создать его динамически для Gmail при наличии логина/пароля
-  if(!transporter && SMTP_USER && SMTP_PASS){
+  if(!transporter){
     try{
-      if((SMTP_USER||'').toLowerCase().endsWith('@gmail.com')){
-        transporter = nodemailer.createTransport({service:'gmail',auth:{user:SMTP_USER,pass:SMTP_PASS}});
-        console.log('Created Gmail transporter from env credentials');
-      } else if(SMTP_HOST){
-        transporter = nodemailer.createTransport({host:SMTP_HOST,port:Number(SMTP_PORT),secure:false,auth:{user:SMTP_USER,pass:SMTP_PASS}});
-        console.log('Created SMTP transporter from env');
-      }
-    }catch(e){ console.error('transporter create error',e); }
+      transporter = await getSmtpTransporter();
+      if(transporter) console.log('SMTP transporter ready'); else console.warn('No SMTP transporter configured or verification failed');
+    }catch(e){ console.error('getSmtpTransporter error',e); }
   }
 
   if(transporter){
@@ -228,7 +266,7 @@ app.post('/api/submit', async (req,res)=>{
       mailSent = true;
     }catch(e){ console.error('mail error',e); mailError = String(e.message || e); }
   } else {
-    console.warn('SMTP не налаштований. Лист не надіслано. Встановіть SMTP_HOST/SMTP_USER/SMTP_PASS або використайте Gmail app password.');
+    console.warn('SMTP не налаштований або підключення не пройшло. Лист не надіслано.');
   }
 
   res.json({ok:true,total,byModule,mailSent,mailError});
