@@ -35,6 +35,7 @@ const ANSWERS = {
 
 // Відправник листа - отримаємо конфіг з env
 const RECEIVER = process.env.RECEIVER_EMAIL || 'dorofeevn568@gmail.com';
+const RESEND_API_KEY = process.env.RESEND_API_KEY || process.env.SEND_RESEND_API_KEY || null;
 const SMTP_HOST = process.env.SMTP_HOST;
 const SMTP_PORT = process.env.SMTP_PORT || 587;
 const SMTP_USER = process.env.SMTP_USER;
@@ -267,6 +268,32 @@ app.post('/api/submit', async (req,res)=>{
     }catch(e){ console.error('mail error',e); mailError = String(e.message || e); }
   } else {
     console.warn('SMTP не налаштований або підключення не пройшло. Лист не надіслано.');
+  }
+
+  // If Resend API key provided, try sending via Resend (preferred when SMTP blocked)
+  if(!mailSent && RESEND_API_KEY){
+    try{
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${RESEND_API_KEY}`
+        },
+        body: JSON.stringify({
+          from: SMTP_USER || `no-reply@${(SMTP_USER||'example.com').split('@').pop()}`,
+          to: [RECEIVER],
+          subject: `Результат вікторини — ${tgId}`,
+          text: mailText
+        }),
+        // set timeout via AbortController if desired
+      });
+      if(resp.ok){ mailSent = true; }
+      else {
+        const txt = await resp.text();
+        mailError = `resend error ${resp.status}: ${txt}`;
+        console.error('resend error', mailError);
+      }
+    }catch(e){ console.error('resend send error', e); mailError = String(e.message || e); }
   }
 
   res.json({ok:true,total,byModule,mailSent,mailError});
