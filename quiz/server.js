@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const bodyParser = require('body-parser');
 const nodemailer = require('nodemailer');
+const { Resend } = require('resend');
 const cors = require('cors');
 
 const app = express();
@@ -36,12 +37,14 @@ const ANSWERS = {
 // Відправник листа - отримаємо конфіг з env
 const RECEIVER = process.env.RECEIVER_EMAIL || 'dorofeevn568@gmail.com';
 const RESEND_API_KEY = process.env.RESEND_API_KEY || process.env.SEND_RESEND_API_KEY || null;
+const RESEND_FROM = process.env.RESEND_FROM || 'onboarding@resend.dev';
 const SMTP_HOST = process.env.SMTP_HOST;
 const SMTP_PORT = process.env.SMTP_PORT || 587;
 const SMTP_USER = process.env.SMTP_USER;
 const SMTP_PASS = process.env.SMTP_PASS;
 
 let transporter = null;
+let resendClient = null;
 
 // Создаём транспортёр динамически и пробуем несколько конфигураций (порт 587 с STARTTLS, затем 465 TLS).
 async function getSmtpTransporter(){
@@ -273,27 +276,25 @@ app.post('/api/submit', async (req,res)=>{
   // If Resend API key provided, try sending via Resend (preferred when SMTP blocked)
   if(!mailSent && RESEND_API_KEY){
     try{
-      const resp = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${RESEND_API_KEY}`
-        },
-        body: JSON.stringify({
-          from: SMTP_USER || `no-reply@${(SMTP_USER||'example.com').split('@').pop()}`,
-          to: [RECEIVER],
-          subject: `Результат вікторини — ${tgId}`,
-          text: mailText
-        }),
-        // set timeout via AbortController if desired
+      if(!resendClient) resendClient = new Resend(RESEND_API_KEY);
+      // Use a verified sending address; avoid using unverified gmail.com addresses.
+      const fromAddr = RESEND_FROM || `no-reply@${(SMTP_USER||'example.com').split('@').pop()}`;
+      await resendClient.emails.send({
+        from: fromAddr,
+        to: [RECEIVER],
+        subject: `Результат вікторини — ${tgId}`,
+        text: mailText,
+        html: (String(mailText||'').replace(/\n/g,'<br/>'))
       });
-      if(resp.ok){ mailSent = true; }
-      else {
-        const txt = await resp.text();
-        mailError = `resend error ${resp.status}: ${txt}`;
-        console.error('resend error', mailError);
+      mailSent = true;
+    }catch(e){
+      // Log detailed error from Resend and provide actionable hint
+      try{ console.error('resend error', e && (e.response || e)); }catch(_){ console.error('resend error', e); }
+      mailError = String(e && (e.message || e));
+      if(mailError && mailError.includes('domain is not verified')){
+        console.error('Resend: sending domain not verified. Add and verify your domain on https://resend.com/domains or set RESEND_FROM to a verified address.');
       }
-    }catch(e){ console.error('resend send error', e); mailError = String(e.message || e); }
+    }
   }
 
   res.json({ok:true,total,byModule,mailSent,mailError});
