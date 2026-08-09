@@ -18,6 +18,7 @@
   const startBtn = document.getElementById('startTest');
   const moduleBtns = document.querySelectorAll('.module-btn');
   const moduleTitle = document.getElementById('moduleTitle');
+  const timerEl = document.getElementById('timer');
   const prevBtn = document.getElementById('prevBtn');
   const nextBtn = document.getElementById('nextBtn');
   const questionBody = document.getElementById('questionBody');
@@ -82,10 +83,14 @@
   async function renderQuestion(){
     moduleTitle.textContent = modules[state.module].title + ` — Питання ${state.qIndex}/${modules[state.module].count}`;
     // Перевірка тайм-аута: тест триває 1 годину (3600000 ms)
-    if(state.startTime && (Date.now() - Number(state.startTime) > 3600000)){
-      alert('Час тесту вичерпано — тест автоматично завершено.');
-      finishTest();
-      return;
+    if(state.startTime){
+      const elapsed = Date.now() - Number(state.startTime);
+      const remaining = 3600000 - elapsed;
+      if(remaining <= 0){ alert('Час тесту вичерпано — тест автоматично завершено.'); finishTest(); return; }
+      // update visible timer
+      if(timerEl) timerEl.textContent = 'Час: ' + formatMs(remaining);
+    } else {
+      if(timerEl) timerEl.textContent = 'Час: 01:00:00';
     }
     questionBody.innerHTML = '<div class="loader">Завантаження...</div>';
     moduleComplete.classList.add('hidden');
@@ -222,7 +227,8 @@
 
   function finishTest(){
     // отправка всего результата на сервер
-    fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tgId:state.tgId,answers:state.answers})})
+    const payload = { tgId: state.tgId, answers: state.answers, startTime: state.startTime || null, endTime: Date.now() };
+    fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
       .then(r=>r.json()).then(j=>{
         quizSection.classList.add('hidden'); finishedSection.classList.remove('hidden');
         finalSummary.textContent = `Дякуємо, ${state.tgId}!\nВаші бали: ${j.total}\nДеталі по модулях:\n` + Object.entries(j.byModule).map(([m,s])=>`Модуль ${m}: ${s}`).join('\n');
@@ -247,5 +253,21 @@
         finishTest();
       }
     }, 10000);
+    // Update visible countdown every second while quiz visible
+    setInterval(()=>{
+      if(!state.startTime) return;
+      const elapsed = Date.now() - Number(state.startTime);
+      const remaining = 3600000 - elapsed;
+      if(timerEl){ if(remaining>0) timerEl.textContent = 'Час: ' + formatMs(remaining); else timerEl.textContent = 'Час: 00:00:00'; }
+    }, 1000);
   });
+
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function formatMs(ms){
+    const total = Math.max(0, Math.floor(ms/1000));
+    const hh = Math.floor(total/3600);
+    const mm = Math.floor((total%3600)/60);
+    const ss = total%60;
+    return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+  }
 })();

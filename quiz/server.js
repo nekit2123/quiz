@@ -231,7 +231,7 @@ app.post('/api/check-decrypt',(req,res)=>{
 
 // Фінальна відправка: сервер підраховує бали і шле лист організатору
 app.post('/api/submit', async (req,res)=>{
-  const {tgId,answers} = req.body || {};
+  const {tgId,answers,startTime,endTime} = req.body || {};
   if(!tgId || !answers) return res.status(400).json({error:'missing'});
 
   // підрахунок
@@ -249,11 +249,27 @@ app.post('/api/submit', async (req,res)=>{
     byModule[m] = s; total += s;
   });
 
-  const submission = {time:new Date().toISOString(),tgId,byModule,total};
+  const submission = {time:new Date().toISOString(),tgId,byModule,total,startTime:startTime||null,endTime:endTime||null};
   saveSubmission(submission);
 
   // Prepare message text (for Telegram and/or logs)
   const resultText = `Нікнейм (Telegram): ${tgId}\nЗагальні бали: ${total}\nДеталі:\n${Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')}`;
+
+  // compute duration if start/end provided
+  let durationMs = null;
+  if(startTime && endTime){
+    const s = Number(startTime) || 0; const e = Number(endTime) || Date.now();
+    durationMs = Math.max(0, e - s);
+  }
+
+  // helper to escape HTML for telegram
+  const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const fmtDuration = ms => {
+    if(ms==null) return 'N/A';
+    const total = Math.floor(ms/1000);
+    const h = Math.floor(total/3600); const m = Math.floor((total%3600)/60); const s = total%60;
+    return `${h}ч ${m}м ${s}с`;
+  };
 
   let telegramSent = false;
   let telegramError = null;
@@ -264,10 +280,21 @@ app.post('/api/submit', async (req,res)=>{
   if(TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID){
     try{
       const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(TELEGRAM_BOT_TOKEN)}/sendMessage`;
+      // Build HTML message
+      const lines = [];
+      lines.push('<b>Результати вікторини</b>');
+      lines.push(`<b>Нікнейм (Telegram):</b> ${esc(tgId)}`);
+      lines.push(`<b>Загальні бали:</b> <b>${total}</b>`);
+      lines.push('<b>Бали по модулях:</b>');
+      lines.push('<pre>' + esc(Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')) + '</pre>');
+      lines.push(`<b>Час проходження:</b> ${esc(fmtDuration(durationMs))}`);
+      lines.push('<i>Увага: на проходження тесту виділено 1 година.</i>');
+
+      const messageHtml = lines.join('\n');
       const resp = await fetch(tgUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: resultText })
+        body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: messageHtml, parse_mode: 'HTML', disable_web_page_preview: true })
       });
       if(resp.ok){ telegramSent = true; }
       else { const txt = await resp.text(); telegramError = `telegram error ${resp.status}: ${txt}`; console.error('telegram error', telegramError); }

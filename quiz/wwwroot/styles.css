@@ -19,6 +19,8 @@ input[type=text]{width:100%;padding:10px;border-radius:8px;border:1px solid rgba
 .choice.correct{outline:3px solid rgba(110,231,183,0.5)}
 .choice.wrong{outline:3px solid rgba(255,100,100,0.4)}
 .animated{animation:fadeInUp .5s ease}
+/* таймер оставшегося времени */
+.timer{font-weight:600;color:var(--accent);background:rgba(255,255,255,0.02);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);margin-right:12px}
 @keyframes fadeInUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 /* фоновая анимация - простые плавающие круги */
 .bg-animation{position:fixed;inset:0;z-index:-1;overflow:hidden}
