@@ -252,52 +252,46 @@ app.post('/api/submit', async (req,res)=>{
   const submission = {time:new Date().toISOString(),tgId,byModule,total};
   saveSubmission(submission);
 
-  // відправити лист
-  const mailText = `Нікнейм (Telegram): ${tgId}\nЗагальні бали: ${total}\nДеталі:\n${Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')}`;
-  let mailSent = false;
-  let mailError = null;
-  // если транспортер не сконфигурирован, попробуем создать его динамически для Gmail при наличии логина/пароля
-  if(!transporter){
-    try{
-      transporter = await getSmtpTransporter();
-      if(transporter) console.log('SMTP transporter ready'); else console.warn('No SMTP transporter configured or verification failed');
-    }catch(e){ console.error('getSmtpTransporter error',e); }
-  }
+  // Prepare message text (for Telegram and/or logs)
+  const resultText = `Нікнейм (Telegram): ${tgId}\nЗагальні бали: ${total}\nДеталі:\n${Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')}`;
 
-  if(transporter){
-    try{
-      await transporter.sendMail({from:SMTP_USER, to:RECEIVER, subject:`Результат вікторини — ${tgId}`, text:mailText});
-      mailSent = true;
-    }catch(e){ console.error('mail error',e); mailError = String(e.message || e); }
-  } else {
-    console.warn('SMTP не налаштований або підключення не пройшло. Лист не надіслано.');
-  }
+  let telegramSent = false;
+  let telegramError = null;
+  const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || null;
+  const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || process.env.RECEIVER_EMAIL || null;
 
-  // If Resend API key provided, try sending via Resend (preferred when SMTP blocked)
-  if(!mailSent && RESEND_API_KEY){
+  // Primary: send results to your Telegram chat if bot credentials provided
+  if(TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID){
     try{
-      if(!resendClient) resendClient = new Resend(RESEND_API_KEY);
-      // Use a verified sending address; avoid using unverified gmail.com addresses.
-      const fromAddr = RESEND_FROM || `no-reply@${(SMTP_USER||'example.com').split('@').pop()}`;
-      await resendClient.emails.send({
-        from: fromAddr,
-        to: [RECEIVER],
-        subject: `Результат вікторини — ${tgId}`,
-        text: mailText,
-        html: (String(mailText||'').replace(/\n/g,'<br/>'))
+      const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(TELEGRAM_BOT_TOKEN)}/sendMessage`;
+      const resp = await fetch(tgUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: resultText })
       });
-      mailSent = true;
-    }catch(e){
-      // Log detailed error from Resend and provide actionable hint
-      try{ console.error('resend error', e && (e.response || e)); }catch(_){ console.error('resend error', e); }
-      mailError = String(e && (e.message || e));
-      if(mailError && mailError.includes('domain is not verified')){
-        console.error('Resend: sending domain not verified. Add and verify your domain on https://resend.com/domains or set RESEND_FROM to a verified address.');
-      }
+      if(resp.ok){ telegramSent = true; }
+      else { const txt = await resp.text(); telegramError = `telegram error ${resp.status}: ${txt}`; console.error('telegram error', telegramError); }
+    }catch(e){ telegramError = String(e && (e.message || e)); console.error('telegram send error', telegramError); }
+  } else {
+    console.warn('Telegram bot token or chat id not configured; results not sent to Telegram.');
+  }
+
+  // keep previous email/resend attempts as fallback (try SMTP then Resend) — attempt only if telegram didn't send
+  let mailSent = false; let mailError = null;
+  if(!telegramSent){
+    if(!transporter){
+      try{ transporter = await getSmtpTransporter(); if(transporter) console.log('SMTP transporter ready'); else console.warn('No SMTP transporter configured or verification failed'); }catch(e){ console.error('getSmtpTransporter error',e); }
+    }
+    if(transporter){
+      try{ await transporter.sendMail({from:SMTP_USER, to:RECEIVER, subject:`Результат вікторини — ${tgId}`, text:resultText}); mailSent = true; }
+      catch(e){ console.error('mail error',e); mailError = String(e.message || e); }
+    }
+    if(!mailSent && RESEND_API_KEY){
+      try{ if(!resendClient) resendClient = new Resend(RESEND_API_KEY); const fromAddr = RESEND_FROM || `no-reply@${(SMTP_USER||'example.com').split('@').pop()}`; await resendClient.emails.send({ from: fromAddr, to: [RECEIVER], subject: `Результат вікторини — ${tgId}`, text: resultText, html: (String(resultText||'').replace(/\n/g,'<br/>')) }); mailSent = true; }catch(e){ try{ console.error('resend error', e && (e.response || e)); }catch(_){ console.error('resend error', e); } mailError = String(e && (e.message || e)); if(mailError && mailError.includes('domain is not verified')){ console.error('Resend: sending domain not verified. Add and verify your domain on https://resend.com/domains or set RESEND_FROM to a verified address.'); } }
     }
   }
 
-  res.json({ok:true,total,byModule,mailSent,mailError});
+  res.json({ok:true,total,byModule,telegramSent,telegramError,mailSent,mailError});
 });
 
 const PORT = process.env.PORT || 3000;

@@ -31,7 +31,8 @@
     module: 1,
     qIndex: 1,
     answers: {}, // {module: {q: 'A'}}
-    completedModules: []
+    completedModules: [],
+    startTime: null
   };
 
   function loadState(){
@@ -47,7 +48,9 @@
     const tg = tgInput.value.trim();
     if(!tg){ alert('Введіть будь ласка Telegram айді перед початком модуля.'); return; }
     const m = Number(b.dataset.module);
-    state.tgId = tg; state.module = m; state.qIndex = 1; state.answers = state.answers || {}; saveState();
+    state.tgId = tg; state.module = m; state.qIndex = 1; state.answers = state.answers || {};
+    if(!state.startTime) state.startTime = Date.now();
+    saveState();
     renderQuestion();
     startSection.classList.add('hidden'); quizSection.classList.remove('hidden');
   }));
@@ -56,6 +59,7 @@
     const tg = tgInput.value.trim();
     if(!tg){ alert('Введіть будь ласка Telegram айді.'); return; }
     state.tgId = tg; state.module = 1; state.qIndex = 1; state.answers = {}; state.completedModules = [];
+    state.startTime = Date.now();
     saveState(); startSection.classList.add('hidden'); quizSection.classList.remove('hidden'); renderQuestion();
   });
 
@@ -77,6 +81,12 @@
 
   async function renderQuestion(){
     moduleTitle.textContent = modules[state.module].title + ` — Питання ${state.qIndex}/${modules[state.module].count}`;
+    // Перевірка тайм-аута: тест триває 1 годину (3600000 ms)
+    if(state.startTime && (Date.now() - Number(state.startTime) > 3600000)){
+      alert('Час тесту вичерпано — тест автоматично завершено.');
+      finishTest();
+      return;
+    }
     questionBody.innerHTML = '<div class="loader">Завантаження...</div>';
     moduleComplete.classList.add('hidden');
     qCard.classList.add('animated');
@@ -116,6 +126,13 @@
     });
 
     questionBody.innerHTML = parts.join('\n');
+
+    // Если это модуль 4 — изменить текст кнопки и стиль
+    if(state.module === 4){
+      try{ goNextModuleBtn.textContent = 'Завершити тест'; goNextModuleBtn.classList.add('big-primary'); }catch(e){}
+    } else {
+      try{ goNextModuleBtn.textContent = 'Перейти до наступного модуля'; goNextModuleBtn.classList.remove('big-primary'); }catch(e){}
+    }
 
     // аудіо для модуля 4: востаннє 5 питань -> автоматично відтворити (при взаємодії)
     if(state.module===4){ tryPlayModule4Music(); }
@@ -219,6 +236,16 @@
   // initial load: listen for hash to open specific module/question
   window.addEventListener('load', ()=>{
     // try to load state for current tg if any
-    // nothing else
+    const tg = document.getElementById('tgId').value.trim();
+    if(tg) loadState();
+    // Periodic timeout check in case user leaves page open
+    setInterval(()=>{
+      if(state.startTime && (Date.now() - Number(state.startTime) > 3600000)){
+        try{ if(!finishedSection.classList.contains('hidden')) return; }catch(e){}
+        // automatically finalize
+        alert('Час тесту вичерпано — тест автоматично завершено.');
+        finishTest();
+      }
+    }, 10000);
   });
 })();
