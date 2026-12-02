@@ -1,23 +1,26 @@
 # Quiz (Ukrainian)
 
-This repository contains a simple Node.js quiz web application with a static frontend (HTML/CSS/JS) and a small Express backend that stores results and can send email notifications.
+This repository contains a Node.js quiz web application with a static frontend (HTML/CSS/JS) and an Express backend. Quiz attempts, answers, monitoring events, and scores are stored in PostgreSQL; completed results can be sent to Telegram.
 
 Overview
 - Frontend: quiz/wwwroot (index.html, styles.css, app.js, audio files)
-- Backend: quiz/server.js (Express API: /api/question, /api/answer, /api/check-decrypt, /api/submit)
-- Data: quiz/submissions.json (saved submissions)
+- Backend: quiz/server.js (Express API for quiz attempts, answers, monitoring events, submissions, and leaderboard)
+- Database: PostgreSQL, configured with `DATABASE_URL`
 
 Quick start (local)
 1. Install Node.js (LTS) and npm.
 2. Open PowerShell and go to the server folder:
    cd C:\Users\dorof\source\repos\quiz\quiz
-3. Install dependencies:
+3. Configure `DATABASE_URL` with a PostgreSQL connection string, then install dependencies:
    npm install
 4. Start server:
    npm start
 5. Open browser: http://localhost:3000
 
-Environment variables (for email delivery)
+Environment variables
+- `DATABASE_URL` (required; PostgreSQL connection string)
+- `DATABASE_SSL=true` when connecting to PostgreSQL over SSL
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (for Telegram notifications)
 - SMTP_HOST (e.g., smtp.gmail.com)
 - SMTP_PORT (e.g., 587)
 - SMTP_USER (email username)
@@ -31,31 +34,35 @@ Audio files
   - revelations_theme.mp3 (question 10 and final page)
 
 Notes
-- submissions.json is appended on each submission. For production use a database.
-- Do not publish real SMTP credentials in source. Use repository secrets or environment settings on your host.
+- The server creates its tables and indexes on startup. Add the Render PostgreSQL internal URL to the web service's `DATABASE_URL` environment variable.
+- The leaderboard shows each nickname's best score, ordered by score and then completion time. Fullscreen exits and hidden-tab events are included in the organizer's Telegram report.
+- Keep database and Telegram credentials in environment settings; never commit them.
 
 ---
 
 # Вікторина (Українською)
 
-Цей репозиторій містить простий веб-сайт вікторини на Node.js з фронтендом (HTML/CSS/JS) та невеликим Express-сервером, що зберігає результати та може відправляти листи.
+Цей репозиторій містить веб-сайт вікторини на Node.js з фронтендом (HTML/CSS/JS) та Express-сервером. Спроби, відповіді, події тесту й результати зберігаються у PostgreSQL; завершені результати можуть надсилатися в Telegram.
 
 Структура
 - Фронтенд: quiz/wwwroot (index.html, styles.css, app.js, audio файли)
-- Сервер: quiz/server.js (API: /api/question, /api/answer, /api/check-decrypt, /api/submit)
-- Дані: quiz/submissions.json (збережені відповіді)
+- Сервер: quiz/server.js (API: /api/attempts, /api/question, /api/answer, /api/events, /api/check-decrypt, /api/submit, /api/leaderboard)
+- База даних: PostgreSQL, налаштовується змінною `DATABASE_URL`
 
 Швидкий запуск локально
 1. Встановіть Node.js (LTS) та npm.
 2. У PowerShell перейдіть у папку сервера:
    cd C:\Users\dorof\source\repos\quiz\quiz
-3. Встановіть залежності:
+3. Налаштуйте `DATABASE_URL` із рядком підключення PostgreSQL та встановіть залежності:
    npm install
 4. Запустіть сервер:
    npm start
 5. Відкрийте браузер: http://localhost:3000
 
-Змінні середовища для відправки пошти
+Змінні середовища
+- `DATABASE_URL` (обов'язково; рядок підключення PostgreSQL)
+- `DATABASE_SSL=true`, якщо підключення до PostgreSQL потребує SSL
+- `TELEGRAM_BOT_TOKEN` та `TELEGRAM_CHAT_ID` (для сповіщень Telegram)
 - SMTP_HOST (наприклад smtp.gmail.com)
 - SMTP_PORT (наприклад 587)
 - SMTP_USER (логін електронної пошти)
@@ -69,8 +76,9 @@ Notes
   - revelations_theme.mp3 (питання 10 та фінал)
 
 Примітки
-- submissions.json зберігає відповіді у файл. Для продакшену краще використовувати базу даних.
-- Не публікуйте SMTP-облікові дані у відкритому вигляді. Використовуйте secrets на хості.
+- Сервер автоматично створює таблиці та індекси під час запуску. У Render додайте внутрішній URL PostgreSQL до змінної середовища `DATABASE_URL` веб-сервісу.
+- Таблиця лідерів показує найкращий результат кожного нікнейму; при однакових балах вище буде швидший результат. Вихід із повноекранного режиму та приховування вкладки додаються до звіту організатора в Telegram.
+- Зберігайте доступи до бази даних і Telegram у змінних середовища, не додавайте їх у код.
 
 ---
 
@@ -81,7 +89,7 @@ Option A — Render / similar (quick)
   - Build Command: npm --prefix quiz ci
   - Start Command: npm --prefix quiz start
   - Root directory: / (repository root)
-  - Set environment variables: PORT, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, RECEIVER_EMAIL
+  - Set environment variables: `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, plus any SMTP settings used as fallback.
 
 Option B — Heroku
 - Add a Procfile in repository root (already present):

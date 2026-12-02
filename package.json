@@ -2,6 +2,9 @@
   "name": "quiz-root",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "npm --prefix quiz start",
     "postinstall": "npm --prefix quiz ci"

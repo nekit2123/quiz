@@ -33,8 +33,13 @@
     qIndex: 1,
     answers: {}, // {module: {q: 'A'}}
     completedModules: [],
-    startTime: null
+    startTime: null,
+    attemptId: null,
+    attemptActive: false
   };
+  let finishing = false;
+  let beginning = false;
+  const pendingEventRequests = new Set();
 
   function loadState(){
     const raw = localStorage.getItem(keyFor(tgInput.value));
@@ -45,24 +50,85 @@
     localStorage.setItem(keyFor(tgInput.value), JSON.stringify(state));
   }
 
-  moduleBtns.forEach(b=>b.addEventListener('click', ()=>{
+  function recordQuizEvent(eventType){
+    if(!state.attemptId || !state.attemptActive) return Promise.resolve();
+    const request = fetch('/api/events', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      keepalive:true,
+      body:JSON.stringify({
+        attemptId:state.attemptId,
+        eventType,
+        module:state.module,
+        index:state.qIndex
+      })
+    }).then(response=>{
+      if(!response.ok) throw new Error('Не вдалося записати подію тесту');
+    }).catch(error=>{
+      console.error(error);
+    }).finally(()=>pendingEventRequests.delete(request));
+    pendingEventRequests.add(request);
+    return request;
+  }
+
+  document.addEventListener('fullscreenchange', ()=>{
+    if(!document.fullscreenElement) recordQuizEvent('fullscreen_exit');
+  });
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.visibilityState === 'hidden') recordQuizEvent('tab_hidden');
+  });
+
+  async function beginQuiz(module){
     const tg = tgInput.value.trim();
     if(!tg){ alert('Введіть будь ласка Telegram айді перед початком модуля.'); return; }
-    const m = Number(b.dataset.module);
-    state.tgId = tg; state.module = m; state.qIndex = 1; state.answers = state.answers || {};
-    if(!state.startTime) state.startTime = Date.now();
-    saveState();
-    renderQuestion();
-    startSection.classList.add('hidden'); quizSection.classList.remove('hidden');
-  }));
+    if(beginning) return;
+    beginning = true;
+    let fullscreenRequest = Promise.resolve(false);
+    if(document.documentElement.requestFullscreen){
+      try{
+        fullscreenRequest = document.documentElement.requestFullscreen().then(()=>true).catch(()=>false);
+      }catch(error){
+        console.warn('Fullscreen mode could not be requested', error);
+      }
+    }
 
-  startBtn.addEventListener('click', ()=>{
-    const tg = tgInput.value.trim();
-    if(!tg){ alert('Введіть будь ласка Telegram айді.'); return; }
-    state.tgId = tg; state.module = 1; state.qIndex = 1; state.answers = {}; state.completedModules = [];
-    state.startTime = Date.now();
-    saveState(); startSection.classList.add('hidden'); quizSection.classList.remove('hidden'); renderQuestion();
-  });
+    try{
+      const response = await fetch('/api/attempts', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({tgId:tg})
+      });
+      if(!response.ok) throw new Error('Не вдалося розпочати тест');
+      const result = await response.json();
+      const enteredFullscreen = await fullscreenRequest;
+      state = {
+        tgId:tg,
+        module,
+        qIndex:1,
+        answers:{},
+        completedModules:[],
+        startTime:Date.now(),
+        attemptId:result.attemptId,
+        attemptActive:true
+      };
+      saveState();
+      startSection.classList.add('hidden');
+      quizSection.classList.remove('hidden');
+      renderQuestion();
+      if(enteredFullscreen && !document.fullscreenElement) recordQuizEvent('fullscreen_exit');
+    }catch(error){
+      console.error(error);
+      if(document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+      alert('Не вдалося розпочати тест. Перевірте з\'єднання та спробуйте ще раз.');
+    }finally{
+      beginning = false;
+    }
+  }
+
+  moduleBtns.forEach(button=>button.addEventListener('click', ()=>{
+    beginQuiz(Number(button.dataset.module));
+  }));
+  startBtn.addEventListener('click', ()=>beginQuiz(1));
 
   prevBtn.addEventListener('click', ()=>{
     if(state.qIndex>1){ state.qIndex--; renderQuestion(); saveState(); }
@@ -152,12 +218,27 @@
         // заблокувати всі варіанти
         document.querySelectorAll('.choice').forEach(c=>c.classList.add('locked'));
         el.classList.add('selected');
-        saveState();
 
-        // Відправити проміжну відповідь на сервер (щоб не зберігати правильні відповіді на клієнті)
         try{
-          await fetch('/api/answer', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tgId:state.tgId,module:state.module,index:state.qIndex,choice:choiceId})});
-        }catch(e){ console.warn('Не вдалось зберегти відповідь на сервері.'); }
+          const response = await fetch('/api/answer', {
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({
+              attemptId:state.attemptId,
+              module:state.module,
+              index:state.qIndex,
+              choice:choiceId
+            })
+          });
+          if(!response.ok) throw new Error('Не вдалося зберегти відповідь');
+          saveState();
+        }catch(error){
+          console.error(error);
+          delete state.answers[state.module][state.qIndex];
+          document.querySelectorAll('.choice').forEach(choice=>choice.classList.remove('locked','selected'));
+          alert('Не вдалося зберегти відповідь. Перевірте з\'єднання та спробуйте ще раз.');
+          return;
+        }
 
         // автоматично переходити на наступне питання після короткої паузи, якщо це не останнє
         const modCount = modules[state.module].count;
@@ -225,16 +306,57 @@
     document.addEventListener('click', startPlay);
   }
 
-  function finishTest(){
-    // отправка всего результата на сервер
-    const payload = { tgId: state.tgId, answers: state.answers, startTime: state.startTime || null, endTime: Date.now() };
-    fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
-      .then(r=>r.json()).then(j=>{
-        quizSection.classList.add('hidden'); finishedSection.classList.remove('hidden');
-        finalSummary.textContent = `Дякуємо, ${state.tgId}!\nВаші бали: ${j.total}\nДеталі по модулях:\n` + Object.entries(j.byModule).map(([m,s])=>`Модуль ${m}: ${s}`).join('\n');
-        // на фінальній сторінці програємо тему Revelations, якщо аудіо додано
-        try{ if(window.playModule4ForIndex) window.playModule4ForIndex(10); }catch(e){}
-      }).catch(e=>{ alert('Не вдалось надіслати результати на сервер. Перевірте з\'єднання.'); });
+  async function loadLeaderboard(){
+    const list = document.getElementById('leaderboardList');
+    if(!list) return;
+    try{
+      const response = await fetch('/api/leaderboard');
+      if(!response.ok) throw new Error('Не вдалося завантажити таблицю лідерів');
+      const entries = await response.json();
+      list.replaceChildren();
+      if(!entries.length){
+        const item = document.createElement('li');
+        item.textContent = 'Поки що результатів немає.';
+        list.appendChild(item);
+        return;
+      }
+      entries.forEach((entry,index)=>{
+        const item = document.createElement('li');
+        item.textContent = `${index + 1}. ${entry.nickname} — ${entry.total} балів (${formatMs(entry.durationMs)})`;
+        list.appendChild(item);
+      });
+    }catch(error){
+      console.error(error);
+      list.textContent = 'Не вдалося завантажити таблицю лідерів.';
+    }
+  }
+
+  async function finishTest(){
+    if(finishing || !state.attemptId) return;
+    finishing = true;
+    try{
+      await Promise.all([...pendingEventRequests]);
+      const response = await fetch('/api/submit', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({attemptId:state.attemptId,tgId:state.tgId})
+      });
+      if(!response.ok) throw new Error('Не вдалося надіслати результати');
+      const result = await response.json();
+      state.attemptActive = false;
+      quizSection.classList.add('hidden');
+      finishedSection.classList.remove('hidden');
+      finalSummary.textContent = `Дякуємо, ${state.tgId}!\nВаші бали: ${result.total}\nДеталі по модулях:\n` +
+        Object.entries(result.byModule).map(([module,score])=>`Модуль ${module}: ${score}`).join('\n');
+      if(document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+      try{ if(window.playModule4ForIndex) window.playModule4ForIndex(10); }catch(error){ console.error(error); }
+      await loadLeaderboard();
+    }catch(error){
+      console.error(error);
+      alert('Не вдалося надіслати результати на сервер. Перевірте з\'єднання та спробуйте ще раз.');
+    }finally{
+      finishing = false;
+    }
   }
 
   function escapeHtml(s){ return (s||'').replace(/[&<>\"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
@@ -244,6 +366,7 @@
     // try to load state for current tg if any
     const tg = document.getElementById('tgId').value.trim();
     if(tg) loadState();
+    loadLeaderboard();
     // Periodic timeout check in case user leaves page open
     setInterval(()=>{
       if(state.startTime && (Date.now() - Number(state.startTime) > 3600000)){

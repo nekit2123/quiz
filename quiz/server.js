@@ -1,29 +1,59 @@
-// Простий сервер для збереження відповідей та відправки листа організатору
-// Використовувати: SET SMTP_HOST=... SET SMTP_PORT=587 SET SMTP_USER=... SET SMTP_PASS=... (Windows PowerShell: $env:SMTP_HOST=...)
+// Express server for the quiz, PostgreSQL persistence, and result notifications.
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
-const bodyParser = require('body-parser');
+const crypto = require('crypto');
+const { Pool } = require('pg');
 const nodemailer = require('nodemailer');
 const { Resend } = require('resend');
-const cors = require('cors');
 
 const app = express();
-app.use(cors());
-app.use(bodyParser.json());
+app.use(express.json({ limit: '32kb' }));
 app.use(express.static(path.join(__dirname, 'wwwroot')));
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_SSL === 'true' ? true : undefined
+});
 
 // Serve SVG favicon when the browser requests /favicon.ico to avoid 404
 app.get('/favicon.ico', (req, res) => {
   res.sendFile(path.join(__dirname, 'wwwroot', 'favicon.svg'));
 });
 
-const SUBMISSIONS = path.join(__dirname, 'submissions.json');
-function saveSubmission(obj){
-  let arr = [];
-  try{ arr = JSON.parse(fs.readFileSync(SUBMISSIONS,'utf8')||'[]'); }catch(e){}
-  arr.push(obj);
-  fs.writeFileSync(SUBMISSIONS, JSON.stringify(arr,null,2));
+async function initializeDatabase(){
+  if(!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS quiz_attempts (
+      id UUID PRIMARY KEY,
+      tg_id TEXT NOT NULL,
+      started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      completed_at TIMESTAMPTZ,
+      total INTEGER,
+      by_module JSONB,
+      duration_ms BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS quiz_answers (
+      attempt_id UUID NOT NULL REFERENCES quiz_attempts(id) ON DELETE CASCADE,
+      module INTEGER NOT NULL,
+      question_index INTEGER NOT NULL,
+      choice TEXT NOT NULL,
+      saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (attempt_id, module, question_index)
+    );
+    CREATE TABLE IF NOT EXISTS quiz_events (
+      id BIGSERIAL PRIMARY KEY,
+      attempt_id UUID NOT NULL REFERENCES quiz_attempts(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL CHECK (event_type IN ('fullscreen_exit', 'tab_hidden')),
+      module INTEGER NOT NULL,
+      question_index INTEGER NOT NULL,
+      occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS quiz_attempts_leaderboard_idx
+      ON quiz_attempts (total DESC, duration_ms ASC, completed_at ASC)
+      WHERE completed_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS quiz_events_attempt_idx
+      ON quiz_events (attempt_id, occurred_at);
+  `);
 }
 
 // Правильні відповіді на сервері (щоб користувачі їх не бачили)
@@ -153,13 +183,102 @@ app.get('/api/question', (req,res)=>{
   res.json(q);
 });
 
-// Збереження окремої відповіді (anon save) — не рахуємо результат тут
-app.post('/api/answer', (req,res)=>{
-  const {tgId,module,index,choice} = req.body || {};
-  // просто логін
-  const obj = {time:new Date().toISOString(),tgId,module,index,choice};
-  try{ fs.appendFileSync(path.join(__dirname,'answers.log'), JSON.stringify(obj)+"\n"); }catch(e){}
-  res.json({ok:true});
+const isValidAttemptId = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+app.post('/api/attempts', async (req,res)=>{
+  const tgId = String(req.body && req.body.tgId || '').trim();
+  if(!tgId || tgId.length > 64) return res.status(400).json({error:'invalid nickname'});
+
+  const attemptId = crypto.randomUUID();
+  try{
+    await pool.query('INSERT INTO quiz_attempts (id, tg_id) VALUES ($1, $2)', [attemptId, tgId]);
+    res.status(201).json({attemptId});
+  }catch(err){
+    console.error('Failed to create quiz attempt', err);
+    res.status(500).json({error:'failed to start quiz'});
+  }
+});
+
+app.post('/api/answer', async (req,res)=>{
+  const {attemptId,module,index,choice} = req.body || {};
+  const m = Number(module);
+  const questionIndex = Number(index);
+  const question = (QUESTIONS[m] || {})[questionIndex];
+  if(!isValidAttemptId(attemptId) || !question || !question.choices.some(item => item.id === choice)){
+    return res.status(400).json({error:'invalid answer'});
+  }
+
+  try{
+    const active = await pool.query(
+      'SELECT 1 FROM quiz_attempts WHERE id = $1 AND completed_at IS NULL',
+      [attemptId]
+    );
+    if(!active.rowCount) return res.status(404).json({error:'active attempt not found'});
+
+    await pool.query(`
+      INSERT INTO quiz_answers (attempt_id, module, question_index, choice)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (attempt_id, module, question_index)
+      DO UPDATE SET choice = EXCLUDED.choice, saved_at = NOW()
+    `, [attemptId, m, questionIndex, choice]);
+    res.json({ok:true});
+  }catch(err){
+    console.error('Failed to save quiz answer', err);
+    res.status(500).json({error:'failed to save answer'});
+  }
+});
+
+app.post('/api/events', async (req,res)=>{
+  const {attemptId,eventType,module,index} = req.body || {};
+  const m = Number(module);
+  const questionIndex = Number(index);
+  if(!isValidAttemptId(attemptId) ||
+    !['fullscreen_exit','tab_hidden'].includes(eventType) ||
+    !(QUESTIONS[m] || {})[questionIndex]){
+    return res.status(400).json({error:'invalid event'});
+  }
+
+  try{
+    const saved = await pool.query(`
+      INSERT INTO quiz_events (attempt_id, event_type, module, question_index)
+      SELECT $1, $2, $3, $4
+      WHERE EXISTS (
+        SELECT 1 FROM quiz_attempts WHERE id = $1 AND completed_at IS NULL
+      )
+      RETURNING id
+    `, [attemptId, eventType, m, questionIndex]);
+    if(!saved.rowCount) return res.status(404).json({error:'active attempt not found'});
+    res.status(201).json({ok:true});
+  }catch(err){
+    console.error('Failed to record quiz event', err);
+    res.status(500).json({error:'failed to record event'});
+  }
+});
+
+app.get('/api/leaderboard', async (req,res)=>{
+  try{
+    const result = await pool.query(`
+      SELECT nickname, total, duration_ms, completed_at
+      FROM (
+        SELECT DISTINCT ON (tg_id)
+          tg_id AS nickname, total, duration_ms, completed_at
+        FROM quiz_attempts
+        WHERE completed_at IS NOT NULL
+        ORDER BY tg_id, total DESC, duration_ms ASC, completed_at ASC
+      ) AS best_attempts
+      ORDER BY total DESC, duration_ms ASC, completed_at ASC
+      LIMIT 10
+    `);
+    res.json(result.rows.map(row => ({
+      nickname: row.nickname,
+      total: row.total,
+      durationMs: Number(row.duration_ms),
+      completedAt: row.completed_at
+    })));
+  }catch(err){
+    console.error('Failed to load leaderboard', err);
+    res.status(500).json({error:'failed to load leaderboard'});
+  }
 });
 
 // Перевірка розшифровки для питань з hasDecrypt
@@ -229,92 +348,176 @@ app.post('/api/check-decrypt',(req,res)=>{
   res.json({ok});
 });
 
-// Фінальна відправка: сервер підраховує бали і шле лист організатору
 app.post('/api/submit', async (req,res)=>{
-  const {tgId,answers,startTime,endTime} = req.body || {};
-  if(!tgId || !answers) return res.status(400).json({error:'missing'});
-
-  // підрахунок
-  const byModule = {};
-  let total = 0;
-  Object.keys(answers).forEach(mk=>{
-    const m = Number(mk);
-    const mp = answers[mk];
-    let s = 0;
-    Object.keys(mp).forEach(qidx=>{
-      const got = String(mp[qidx]||'');
-      const right = ANSWERS[m] && ANSWERS[m][qidx];
-      if(right && got.toUpperCase() === right.toUpperCase()) s++;
-    });
-    byModule[m] = s; total += s;
-  });
-
-  const submission = {time:new Date().toISOString(),tgId,byModule,total,startTime:startTime||null,endTime:endTime||null};
-  saveSubmission(submission);
-
-  // Prepare message text (for Telegram and/or logs)
-  const resultText = `Нікнейм (Telegram): ${tgId}\nЗагальні бали: ${total}\nДеталі:\n${Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')}`;
-
-  // compute duration if start/end provided
-  let durationMs = null;
-  if(startTime && endTime){
-    const s = Number(startTime) || 0; const e = Number(endTime) || Date.now();
-    durationMs = Math.max(0, e - s);
+  const {attemptId,tgId} = req.body || {};
+  if(!isValidAttemptId(attemptId) || typeof tgId !== 'string'){
+    return res.status(400).json({error:'invalid submission'});
   }
 
-  // helper to escape HTML for telegram
-  const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  const fmtDuration = ms => {
-    if(ms==null) return 'N/A';
-    const total = Math.floor(ms/1000);
-    const h = Math.floor(total/3600); const m = Math.floor((total%3600)/60); const s = total%60;
-    return `${h}ч ${m}м ${s}с`;
-  };
+  let client;
+  let submission;
+  let events;
+  try{
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const attemptResult = await client.query(
+      'SELECT tg_id, started_at, completed_at FROM quiz_attempts WHERE id = $1 FOR UPDATE',
+      [attemptId]
+    );
+    const attempt = attemptResult.rows[0];
+    if(!attempt || attempt.tg_id !== tgId.trim()){
+      await client.query('ROLLBACK');
+      return res.status(404).json({error:'attempt not found'});
+    }
+    if(attempt.completed_at){
+      await client.query('ROLLBACK');
+      return res.status(409).json({error:'attempt already submitted'});
+    }
 
+    const answerResult = await client.query(
+      'SELECT module, question_index, choice FROM quiz_answers WHERE attempt_id = $1',
+      [attemptId]
+    );
+    const answers = new Map(answerResult.rows.map(row => [
+      `${row.module}:${row.question_index}`,
+      String(row.choice).toUpperCase()
+    ]));
+    const byModule = {};
+    let total = 0;
+    for(const [moduleKey, moduleAnswers] of Object.entries(ANSWERS)){
+      const module = Number(moduleKey);
+      let score = 0;
+      for(const [questionKey, rightAnswer] of Object.entries(moduleAnswers)){
+        if(answers.get(`${module}:${questionKey}`) === rightAnswer.toUpperCase()) score++;
+      }
+      byModule[module] = score;
+      total += score;
+    }
+
+    const durationMs = Math.max(0, Date.now() - new Date(attempt.started_at).getTime());
+    const updateResult = await client.query(`
+      UPDATE quiz_attempts
+      SET completed_at = NOW(), total = $2, by_module = $3, duration_ms = $4
+      WHERE id = $1
+      RETURNING completed_at
+    `, [attemptId, total, JSON.stringify(byModule), durationMs]);
+    const eventResult = await client.query(`
+      SELECT event_type, module, question_index, occurred_at
+      FROM quiz_events
+      WHERE attempt_id = $1
+      ORDER BY occurred_at
+    `, [attemptId]);
+    events = eventResult.rows;
+    await client.query('COMMIT');
+
+    submission = {
+      tgId:attempt.tg_id,
+      total,
+      byModule,
+      durationMs,
+      completedAt:updateResult.rows[0].completed_at
+    };
+  }catch(err){
+    if(client){
+      try{ await client.query('ROLLBACK'); }catch(rollbackError){ console.error('Failed to roll back quiz submission', rollbackError); }
+    }
+    console.error('Failed to submit quiz', err);
+    return res.status(500).json({error:'failed to submit quiz'});
+  }finally{
+    if(client) client.release();
+  }
+
+  const {total,byModule,durationMs} = submission;
+  const eventLabels = {fullscreen_exit:'вихід із повноекранного режиму',tab_hidden:'вкладка прихована'};
+  const eventLines = events.length
+    ? events.map(event => `${new Date(event.occurred_at).toISOString()} — ${eventLabels[event.event_type]}, модуль ${event.module}, питання ${event.question_index}`)
+    : ['Події виходу з тесту не зафіксовані'];
+  const resultText = `Нікнейм (Telegram): ${submission.tgId}\nЗагальні бали: ${total}\nДеталі:\n${Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')}\nПодії під час тесту:\n${eventLines.join('\n')}`;
+  const fmtDuration = ms => {
+    const seconds = Math.floor(ms/1000);
+    const hours = Math.floor(seconds/3600);
+    const minutes = Math.floor((seconds%3600)/60);
+    return `${hours}ч ${minutes}м ${seconds%60}с`;
+  };
+  const esc = value => String(value || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   let telegramSent = false;
   let telegramError = null;
   const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || null;
   const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || process.env.RECEIVER_EMAIL || null;
 
-  // Primary: send results to your Telegram chat if bot credentials provided
   if(TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID){
     try{
       const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(TELEGRAM_BOT_TOKEN)}/sendMessage`;
-      // Build HTML message
-      const lines = [];
-      lines.push('<b>Результати вікторини</b>');
-      lines.push(`<b>Нікнейм (Telegram):</b> ${esc(tgId)}`);
-      lines.push(`<b>Загальні бали:</b> <b>${total}</b>`);
-      lines.push('<b>Бали по модулях:</b>');
-      lines.push('<pre>' + esc(Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')) + '</pre>');
-      lines.push(`<b>Час проходження:</b> ${esc(fmtDuration(durationMs))}`);
-      lines.push('<i>Увага: на проходження тесту виділено 1 година.</i>');
-
-      const messageHtml = lines.join('\n');
+      const lines = [
+        '<b>Результати вікторини</b>',
+        `<b>Нікнейм (Telegram):</b> ${esc(submission.tgId)}`,
+        `<b>Загальні бали:</b> <b>${total}</b>`,
+        '<b>Бали по модулях:</b>',
+        '<pre>' + esc(Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')) + '</pre>',
+        `<b>Час проходження:</b> ${esc(fmtDuration(durationMs))}`,
+        '<b>Події під час тесту:</b>',
+        '<pre>' + esc(eventLines.join('\n')) + '</pre>'
+      ];
       const resp = await fetch(tgUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: messageHtml, parse_mode: 'HTML', disable_web_page_preview: true })
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({chat_id:TELEGRAM_CHAT_ID,text:lines.join('\n'),parse_mode:'HTML',disable_web_page_preview:true})
       });
-      if(resp.ok){ telegramSent = true; }
-      else { const txt = await resp.text(); telegramError = `telegram error ${resp.status}: ${txt}`; console.error('telegram error', telegramError); }
-    }catch(e){ telegramError = String(e && (e.message || e)); console.error('telegram send error', telegramError); }
-  } else {
+      if(resp.ok) telegramSent = true;
+      else{
+        const text = await resp.text();
+        telegramError = `telegram error ${resp.status}: ${text}`;
+        console.error('Telegram notification failed', telegramError);
+      }
+    }catch(err){
+      telegramError = String(err && (err.message || err));
+      console.error('Telegram notification failed', telegramError);
+    }
+  }else{
     console.warn('Telegram bot token or chat id not configured; results not sent to Telegram.');
   }
 
-  // keep previous email/resend attempts as fallback (try SMTP then Resend) — attempt only if telegram didn't send
-  let mailSent = false; let mailError = null;
+  let mailSent = false;
+  let mailError = null;
   if(!telegramSent){
     if(!transporter){
-      try{ transporter = await getSmtpTransporter(); if(transporter) console.log('SMTP transporter ready'); else console.warn('No SMTP transporter configured or verification failed'); }catch(e){ console.error('getSmtpTransporter error',e); }
+      try{
+        transporter = await getSmtpTransporter();
+        if(!transporter) console.warn('No SMTP transporter configured or verification failed');
+      }catch(err){
+        console.error('Failed to configure SMTP transporter', err);
+      }
     }
     if(transporter){
-      try{ await transporter.sendMail({from:SMTP_USER, to:RECEIVER, subject:`Результат вікторини — ${tgId}`, text:resultText}); mailSent = true; }
-      catch(e){ console.error('mail error',e); mailError = String(e.message || e); }
+      try{
+        await transporter.sendMail({
+          from:SMTP_USER,
+          to:RECEIVER,
+          subject:`Результат вікторини — ${submission.tgId}`,
+          text:resultText
+        });
+        mailSent = true;
+      }catch(err){
+        console.error('Mail notification failed', err);
+        mailError = String(err.message || err);
+      }
     }
     if(!mailSent && RESEND_API_KEY){
-      try{ if(!resendClient) resendClient = new Resend(RESEND_API_KEY); const fromAddr = RESEND_FROM || `no-reply@${(SMTP_USER||'example.com').split('@').pop()}`; await resendClient.emails.send({ from: fromAddr, to: [RECEIVER], subject: `Результат вікторини — ${tgId}`, text: resultText, html: (String(resultText||'').replace(/\n/g,'<br/>')) }); mailSent = true; }catch(e){ try{ console.error('resend error', e && (e.response || e)); }catch(_){ console.error('resend error', e); } mailError = String(e && (e.message || e)); if(mailError && mailError.includes('domain is not verified')){ console.error('Resend: sending domain not verified. Add and verify your domain on https://resend.com/domains or set RESEND_FROM to a verified address.'); } }
+      try{
+        if(!resendClient) resendClient = new Resend(RESEND_API_KEY);
+        const fromAddr = RESEND_FROM || `no-reply@${(SMTP_USER||'example.com').split('@').pop()}`;
+        await resendClient.emails.send({
+          from:fromAddr,
+          to:[RECEIVER],
+          subject:`Результат вікторини — ${submission.tgId}`,
+          text:resultText,
+          html:resultText.replace(/\n/g,'<br/>')
+        });
+        mailSent = true;
+      }catch(err){
+        console.error('Resend notification failed', err && (err.response || err));
+        mailError = String(err && (err.message || err));
+      }
     }
   }
 
@@ -322,4 +525,9 @@ app.post('/api/submit', async (req,res)=>{
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, ()=>console.log('Server running on',PORT));
+initializeDatabase().then(()=>{
+  app.listen(PORT, ()=>console.log('Server running on',PORT));
+}).catch(err=>{
+  console.error('Failed to initialize quiz database', err);
+  process.exit(1);
+});
