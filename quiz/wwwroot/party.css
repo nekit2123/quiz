@@ -366,6 +366,106 @@ h1 span {
   background: #aee9ff20;
 }
 
+.judges {
+  margin-top: 58px;
+}
+
+.judges > .eyebrow { margin-bottom: 6px; }
+.judges > h2 { margin-top: 8px; }
+
+.judge-group {
+  margin-top: 30px;
+}
+
+.judge-group > h3 {
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #ffffff26;
+  color: var(--ice);
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 30px;
+}
+
+.judge-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.kpop-judge-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.judge-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #b6eaff25;
+  background: linear-gradient(145deg, #16354b, #0d2030);
+}
+
+.judge-gallery {
+  padding: 12px;
+  background: #081722;
+}
+
+.judge-primary,
+.judge-thumbnails img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: contain;
+  background: #0b1d2b;
+}
+
+.judge-primary {
+  max-height: 430px;
+  margin: 0 auto;
+}
+
+.judge-thumbnails {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.judge-thumbnails img {
+  max-height: 180px;
+}
+
+.judge-info {
+  padding: 18px;
+}
+
+.judge-info .eyebrow {
+  margin: 0 0 6px;
+  font-size: 10px;
+}
+
+.judge-info h4 {
+  margin: 0 0 12px;
+  color: #f4fbff;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 30px;
+  line-height: 1.1;
+}
+
+.judge-info p {
+  color: #ccdae4;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.judge-info p:last-child { margin-bottom: 0; }
+
+.judge-info a {
+  color: var(--ice);
+  text-underline-offset: 3px;
+}
+
+.judge-info strong { color: var(--gold); }
+
 .bottom {
   display: flex;
   align-items: center;
@@ -488,6 +588,14 @@ footer img {
 @media (max-width: 700px) {
   .topbar { padding-inline: 5%; }
 
+  .judge-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kpop-judge-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .application-grid {
     grid-template-columns: 1fr;
   }
@@ -521,6 +629,12 @@ footer img {
   .hero { padding: 38px 20px 58px; }
   .content { padding-inline: 20px; }
   .info { grid-template-columns: 1fr; margin-bottom: 40px; }
+  .judge-grid,
+  .kpop-judge-grid {
+    grid-template-columns: 1fr;
+  }
+  .judge-primary { max-height: none; }
+  .judge-thumbnails img { max-height: none; }
   .application-card { grid-template-columns: 1fr; }
   .application-poster {
     width: 100%;
