@@ -36,9 +36,15 @@
     },
     {
       target: 'activities',
-      text: 'На вечірці ще будуть квести, майстер-класи, дискотека й гік-ярмарок. А тепер — до квитків!',
+      text: 'На вечірці ще будуть квести, майстер-класи, дискотека й гік-ярмарок. Далі — відеоновини!',
       image: '/images/megumin-explosion.png',
       alt: 'Мегумін чаклує вибухову магію'
+    },
+    {
+      target: 'video-news',
+      text: 'Тут зібрані відеоновини вечірки. Вони запускаються без звуку — наведи курсор або натисни кнопку, щоб увімкнути аудіо. А тепер — до квитків!',
+      image: '/images/megumin-friendly.png',
+      alt: 'Мегумін усміхається'
     },
     {
       target: 'tickets',
@@ -97,4 +103,107 @@
     reopenButton.hidden = true;
     trigger.focus();
   });
+
+  const videos = Array.from(document.querySelectorAll('[data-news-video]'));
+
+  videos.forEach((video) => {
+    const card = video.closest('.video-news-card');
+    const frame = video.closest('.video-frame');
+    const soundButton = card && card.querySelector('[data-video-sound]');
+    const status = card && card.querySelector('[data-video-status]');
+
+    if (!frame || !soundButton || !status) return;
+
+    const updateSoundButton = () => {
+      soundButton.textContent = video.muted ? '🔊 Увімкнути звук' : '🔇 Вимкнути звук';
+      soundButton.setAttribute('aria-label', video.muted ? 'Увімкнути звук відео' : 'Вимкнути звук відео');
+      status.textContent = video.paused
+        ? 'Відео на паузі'
+        : video.muted
+          ? 'Відтворюється без звуку'
+          : 'Відтворюється зі звуком';
+    };
+
+    const playVideo = () => {
+      const playback = video.play();
+      if (playback && typeof playback.catch === 'function') {
+        playback.catch((error) => {
+          if (error.name === 'NotAllowedError') {
+            status.textContent = 'Натисни відтворення, щоб запустити відео';
+            return;
+          }
+
+          status.textContent = 'Не вдалося відтворити відео';
+          console.error('Video playback failed:', error);
+        });
+      }
+    };
+
+    video.addEventListener('play', updateSoundButton);
+    video.addEventListener('pause', updateSoundButton);
+    video.addEventListener('volumechange', updateSoundButton);
+
+    frame.addEventListener('pointerenter', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      video.muted = false;
+      playVideo();
+      updateSoundButton();
+    });
+
+    frame.addEventListener('pointerleave', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      video.muted = true;
+      updateSoundButton();
+    });
+
+    soundButton.addEventListener('click', () => {
+      video.muted = !video.muted;
+      if (!video.muted) playVideo();
+      updateSoundButton();
+    });
+
+    video.addEventListener('error', () => {
+      status.textContent = 'Не вдалося завантажити відео';
+      console.error('Video failed to load:', video.currentSrc || 'unknown source');
+    });
+
+    updateSoundButton();
+  });
+
+  if ('IntersectionObserver' in window) {
+    const videoObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        const video = entry.target;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.35) {
+          video.muted = true;
+          video.play().catch((error) => {
+            if (error.name !== 'NotAllowedError') {
+              const status = video.closest('.video-news-card').querySelector('[data-video-status]');
+              status.textContent = 'Не вдалося відтворити відео';
+              console.error('Video playback failed:', error);
+            }
+          });
+        } else {
+          video.pause();
+          video.muted = true;
+        }
+      });
+    }, { threshold: [0, 0.35] });
+
+    videos.forEach((video) => videoObserver.observe(video));
+  } else {
+    videos.forEach((video) => {
+      video.muted = true;
+      const playback = video.play();
+      if (playback && typeof playback.catch === 'function') {
+        playback.catch((error) => {
+          const status = video.closest('.video-news-card').querySelector('[data-video-status]');
+          status.textContent = error.name === 'NotAllowedError'
+            ? 'Натисни відтворення, щоб запустити відео'
+            : 'Не вдалося відтворити відео';
+          if (error.name !== 'NotAllowedError') console.error('Video playback failed:', error);
+        });
+      }
+    });
+  }
 })();

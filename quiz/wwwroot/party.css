@@ -213,6 +213,88 @@ h1 span {
   color: var(--ice);
 }
 
+.video-news {
+  margin-top: 48px;
+}
+
+.video-news > .eyebrow { margin-bottom: 6px; }
+.video-news > h2 { margin-top: 8px; }
+
+.video-news-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.video-news-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #b6eaff25;
+  background: linear-gradient(145deg, #16354b, #0d2030);
+}
+
+.video-news-meta {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 13px;
+  color: var(--ice);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.video-news-meta time {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.video-frame {
+  position: relative;
+  overflow: hidden;
+  background: #050b10;
+}
+
+.news-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #050b10;
+  object-fit: contain;
+}
+
+.video-sound-toggle {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  min-height: 34px;
+  padding: 7px 10px;
+  border-color: #ffffff55;
+  background: #07131edb;
+  color: #edf7ff;
+  font-size: 11px;
+  backdrop-filter: blur(6px);
+}
+
+.video-sound-toggle:hover {
+  border-color: var(--ice);
+  background: #10283aee;
+}
+
+.video-status {
+  min-height: 36px;
+  margin: 0;
+  padding: 10px 13px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .applications {
   margin-top: 54px;
 }
@@ -789,6 +871,10 @@ footer img {
 @media (max-width: 700px) {
   .topbar { padding-inline: 5%; }
 
+  .video-news-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .judge-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -830,6 +916,8 @@ footer img {
   .hero { padding: 38px 20px 58px; }
   .content { padding-inline: 20px; }
   .info { grid-template-columns: 1fr; margin-bottom: 40px; }
+  .video-news-grid { grid-template-columns: 1fr; }
+  .video-sound-toggle { min-height: 38px; }
   .judge-grid,
   .kpop-judge-grid {
     grid-template-columns: 1fr;
