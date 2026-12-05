@@ -624,6 +624,17 @@ footer img {
 
 .footer-credit { white-space: nowrap; }
 
+.footer-agreement {
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+
+.footer-agreement:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
 .footer-discord {
   display: inline-flex;
   align-items: center;
