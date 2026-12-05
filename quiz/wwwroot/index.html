@@ -8,6 +8,7 @@
   <title>KONOSUBA WINTER FANTASY PARTY</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/party.css" />
+  <script src="/party.js" defer></script>
 </head>
 <body>
   <main class="app">
@@ -44,7 +45,7 @@
       </div>
 
       <h2>На тебе чекає</h2>
-      <div class="activities">
+      <div class="activities" id="activities">
         <article class="activity"><i>❄ 01</i><span>Призове косплей-дефіле та K-Pop Cover Dance</span><b aria-hidden="true">✦</b></article>
         <article class="activity"><i>❄ 02</i><span>Конкурсна програма й дискотека з ведучим</span><b aria-hidden="true">✦</b></article>
         <article class="activity"><i>❄ 03</i><span>Квести гільдії — завдання та призи</span><b aria-hidden="true">✦</b></article>
@@ -58,7 +59,7 @@
         <p class="lead">Обери свій формат, ознайомся зі спільними правилами та подай заявку до 14 грудня.</p>
 
         <div class="application-grid">
-          <article class="application-card">
+          <article class="application-card tour-target" id="defile">
             <img class="application-poster" src="/images/cosplay-defile.jpg" alt="Афіша реєстрації на косплей-дефіле" />
             <div class="application-body">
               <p class="eyebrow">КОСПЛЕЙ</p>
@@ -73,7 +74,7 @@
             </div>
           </article>
 
-          <article class="application-card">
+          <article class="application-card tour-target" id="kpop-cover-dance">
             <img class="application-poster" src="/images/kpop-cover-dance.jpg" alt="Афіша реєстрації на K-pop Cover Dance" />
             <div class="application-body">
               <p class="eyebrow">ТАНЦЮВАЛЬНИЙ НОМЕР</p>
@@ -118,7 +119,7 @@
         </div>
       </section>
 
-      <section class="judges" aria-labelledby="judges-title">
+      <section class="judges tour-target" id="judges" aria-labelledby="judges-title">
         <p class="eyebrow">ЗНАЙОМСТВО З ГІЛЬДІЄЮ</p>
         <h2 id="judges-title">Наші судді</h2>
         <p class="lead">Познайомся з людьми, які оцінюватимуть виступи та втілені образи.</p>
@@ -217,7 +218,7 @@
         </section>
       </section>
 
-      <section class="bottom" aria-labelledby="tickets-title">
+      <section class="bottom tour-target" id="tickets" aria-labelledby="tickets-title">
         <div>
           <p class="eyebrow">КВИТКИ</p>
           <h2 id="tickets-title">Твій квиток<br />у пригоду</h2>
@@ -232,7 +233,7 @@
         </div>
       </section>
 
-      <section class="raffle" aria-labelledby="raffle-title">
+      <section class="raffle tour-target" id="raffle" aria-labelledby="raffle-title">
         <p class="eyebrow">ПРИЗИ ДЛЯ ГІЛЬДІЇ</p>
         <h2 id="raffle-title">Розіграш квитків</h2>
         <p class="lead">Бери участь у вікторині та змагайся за квитки на вечірку!</p>
@@ -252,7 +253,7 @@
         </div>
       </section>
 
-      <section class="quiz-banner">
+      <section class="quiz-banner tour-target" id="quiz-info">
         <img src="/images/konosuba-title-secondary.png" alt="" />
         <div>
           <p class="eyebrow">ПЕРЕВІР СЕБЕ</p>
@@ -267,6 +268,19 @@
         <p>Чекаємо саме на тебе у нашому зимовому фентезійному світі!</p>
       </footer>
     </section>
+
+    <aside class="mascot-guide" id="mascotGuide" aria-label="Мегумін — екскурсія сайтом">
+      <div class="mascot-speech" id="mascotSpeech" aria-live="polite">
+        <button class="mascot-close" id="mascotClose" type="button" aria-label="Сховати Мегумін">×</button>
+        <p class="eyebrow">МЕГУМІН — ТВОЯ ГІДКА</p>
+        <p class="mascot-line" id="mascotLine">Ого, тут розігрують квитки! Натисни на мене — покажу призи й проведу сайтом.</p>
+        <p class="mascot-hint" id="mascotHint">Натисни на персонажа, щоб почати</p>
+      </div>
+      <button class="mascot-trigger" id="mascotTrigger" type="button" aria-label="Продовжити екскурсію з Мегумін">
+        <img class="mascot-image" id="mascotImage" src="/images/megumin-primary.png" alt="Мегумін" />
+      </button>
+    </aside>
+    <button class="mascot-reopen" id="mascotReopen" type="button" hidden>Покликати Мегумін</button>
   </main>
 </body>
 </html>

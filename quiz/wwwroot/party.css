@@ -604,6 +604,136 @@ footer img {
   object-fit: contain;
 }
 
+.tour-target { scroll-margin-top: 20px; }
+
+.mascot-guide {
+  position: fixed;
+  z-index: 50;
+  right: clamp(8px, 2vw, 28px);
+  bottom: 0;
+  display: flex;
+  width: min(330px, 42vw);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  pointer-events: none;
+  animation: mascotEntrance .55s ease-out both;
+}
+
+.mascot-speech {
+  position: relative;
+  width: min(290px, calc(100vw - 24px));
+  margin-right: 8px;
+  padding: 15px 17px 12px;
+  border: 1px solid #aee9ff77;
+  border-radius: 12px 12px 3px 12px;
+  background: rgba(8, 24, 39, .96);
+  box-shadow: 0 12px 38px #0008;
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+.mascot-speech::after {
+  position: absolute;
+  right: 22px;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  border-right: 1px solid #aee9ff77;
+  border-bottom: 1px solid #aee9ff77;
+  background: #081827;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.mascot-speech .eyebrow {
+  margin: 0 26px 7px 0;
+  font-size: 9px;
+}
+
+.mascot-line {
+  margin: 0 0 8px;
+  color: #edf7ff;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mascot-hint {
+  margin: 0;
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mascot-close {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  z-index: 1;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 20px/1 Manrope, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.mascot-close:hover {
+  color: var(--text);
+  transform: none;
+  background: transparent;
+}
+
+.mascot-trigger {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.mascot-trigger:hover {
+  transform: translateY(-4px);
+  border-color: transparent;
+  background: transparent;
+}
+
+.mascot-image {
+  display: block;
+  width: auto;
+  height: clamp(190px, 34vh, 340px);
+  max-width: min(250px, 38vw);
+  object-fit: contain;
+  object-position: bottom;
+  filter: drop-shadow(0 8px 18px #0009);
+}
+
+.mascot-reopen {
+  position: fixed;
+  z-index: 50;
+  right: 12px;
+  bottom: 12px;
+  min-height: 42px;
+  padding: 9px 14px;
+  border-color: #aee9ff77;
+  background: #10283a;
+  color: var(--ice);
+}
+
+.mascot-reopen[hidden],
+.mascot-guide[hidden] { display: none; }
+
+@keyframes mascotEntrance {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @keyframes drift {
   50% { transform: translateY(12px); }
 }
@@ -683,6 +813,17 @@ footer img {
   .raffle-card > div { padding: 16px; }
   .raffle-card h3 { font-size: 29px; }
   .raffle-card p { font-size: 14px; }
+  .mascot-guide {
+    right: 6px;
+    width: calc(100vw - 12px);
+  }
+  .mascot-speech {
+    width: min(290px, calc(100vw - 24px));
+  }
+  .mascot-image {
+    height: clamp(165px, 24vh, 230px);
+    max-width: 145px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -692,4 +833,6 @@ footer img {
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
   }
+
+  .mascot-guide { animation: none; }
 }
