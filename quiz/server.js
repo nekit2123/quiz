@@ -443,38 +443,58 @@ app.post('/api/submit', async (req,res)=>{
   let telegramSent = false;
   let telegramError = null;
   const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || null;
-  const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || process.env.RECEIVER_EMAIL || null;
+  const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || null;
+  const TELEGRAM_GROUP_CHAT_ID = process.env.TELEGRAM_GROUP_CHAT_ID || null;
+  const telegramTargets = [
+    TELEGRAM_CHAT_ID && {label:'personal chat',chatId:TELEGRAM_CHAT_ID},
+    TELEGRAM_GROUP_CHAT_ID && {label:'group',chatId:TELEGRAM_GROUP_CHAT_ID}
+  ].filter(Boolean);
 
-  if(TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID){
-    try{
-      const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(TELEGRAM_BOT_TOKEN)}/sendMessage`;
-      const lines = [
-        '<b>Результати вікторини</b>',
-        `<b>Нікнейм (Telegram):</b> ${esc(submission.tgId)}`,
-        `<b>Загальні бали:</b> <b>${total}</b>`,
-        '<b>Бали по модулях:</b>',
-        '<pre>' + esc(Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')) + '</pre>',
-        `<b>Час проходження:</b> ${esc(fmtDuration(durationMs))}`,
-        '<b>Події під час тесту:</b>',
-        '<pre>' + esc(eventLines.join('\n')) + '</pre>'
-      ];
-      const resp = await fetch(tgUrl, {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({chat_id:TELEGRAM_CHAT_ID,text:lines.join('\n'),parse_mode:'HTML',disable_web_page_preview:true})
-      });
-      if(resp.ok) telegramSent = true;
-      else{
-        const text = await resp.text();
-        telegramError = `telegram error ${resp.status}: ${text}`;
-        console.error('Telegram notification failed', telegramError);
+  if(TELEGRAM_BOT_TOKEN && telegramTargets.length){
+    const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(TELEGRAM_BOT_TOKEN)}/sendMessage`;
+    const lines = [
+      '<b>Результати вікторини</b>',
+      `<b>Нікнейм (Telegram):</b> ${esc(submission.tgId)}`,
+      `<b>Загальні бали:</b> <b>${total}</b>`,
+      '<b>Бали по модулях:</b>',
+      '<pre>' + esc(Object.keys(byModule).map(m=>`Модуль ${m}: ${byModule[m]} балів`).join('\n')) + '</pre>',
+      `<b>Час проходження:</b> ${esc(fmtDuration(durationMs))}`,
+      '<b>Події під час тесту:</b>',
+      '<pre>' + esc(eventLines.join('\n')) + '</pre>'
+    ].join('\n');
+
+    const sendTelegramMessage = async target => {
+      try{
+        const resp = await fetch(tgUrl, {
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({
+            chat_id:target.chatId,
+            text:lines,
+            parse_mode:'HTML',
+            disable_web_page_preview:true
+          })
+        });
+        if(!resp.ok){
+          const text = await resp.text();
+          throw new Error(`telegram error ${resp.status}: ${text}`);
+        }
+        return {ok:true};
+      }catch(err){
+        const error = String(err && (err.message || err));
+        console.error(`Telegram notification to ${target.label} failed`, error);
+        return {ok:false,label:target.label,error};
       }
-    }catch(err){
-      telegramError = String(err && (err.message || err));
-      console.error('Telegram notification failed', telegramError);
+    };
+
+    const telegramResults = await Promise.all(telegramTargets.map(sendTelegramMessage));
+    telegramSent = telegramResults.some(result=>result.ok);
+    const failedTelegramResults = telegramResults.filter(result=>!result.ok);
+    if(failedTelegramResults.length){
+      telegramError = failedTelegramResults.map(result=>`${result.label}: ${result.error}`).join('; ');
     }
   }else{
-    console.warn('Telegram bot token or chat id not configured; results not sent to Telegram.');
+    console.warn('Telegram bot token and at least one chat id are required; results not sent to Telegram.');
   }
 
   let mailSent = false;

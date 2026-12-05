@@ -20,7 +20,9 @@ Quick start (local)
 Environment variables
 - `DATABASE_URL` (required; PostgreSQL connection string)
 - `DATABASE_SSL=true` when connecting to PostgreSQL over SSL
-- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (for Telegram notifications)
+- `TELEGRAM_BOT_TOKEN` (Telegram bot token)
+- `TELEGRAM_CHAT_ID` (personal chat ID for quiz result notifications)
+- `TELEGRAM_GROUP_CHAT_ID` (optional group/supergroup chat ID; results are sent to both configured chat IDs)
 - SMTP_HOST (e.g., smtp.gmail.com)
 - SMTP_PORT (e.g., 587)
 - SMTP_USER (email username)
@@ -36,6 +38,7 @@ Audio files
 Notes
 - The server creates its tables and indexes on startup. Add the Render PostgreSQL internal URL to the web service's `DATABASE_URL` environment variable.
 - The leaderboard shows each nickname's best score, ordered by score and then completion time. Fullscreen exits and hidden-tab events are included in the organizer's Telegram report.
+- To also send quiz results to a group, add the bot to the group, allow it to send messages, and set `TELEGRAM_GROUP_CHAT_ID`. Keep `TELEGRAM_CHAT_ID` set to continue receiving results personally.
 - Keep database and Telegram credentials in environment settings; never commit them.
 
 ---
@@ -62,7 +65,9 @@ Notes
 Змінні середовища
 - `DATABASE_URL` (обов'язково; рядок підключення PostgreSQL)
 - `DATABASE_SSL=true`, якщо підключення до PostgreSQL потребує SSL
-- `TELEGRAM_BOT_TOKEN` та `TELEGRAM_CHAT_ID` (для сповіщень Telegram)
+- `TELEGRAM_BOT_TOKEN` (токен Telegram-бота)
+- `TELEGRAM_CHAT_ID` (ID особистого чату для сповіщень про результати)
+- `TELEGRAM_GROUP_CHAT_ID` (необов'язковий ID групи/супергрупи; результати надсилаються в обидва налаштовані чати)
 - SMTP_HOST (наприклад smtp.gmail.com)
 - SMTP_PORT (наприклад 587)
 - SMTP_USER (логін електронної пошти)
@@ -78,6 +83,7 @@ Notes
 Примітки
 - Сервер автоматично створює таблиці та індекси під час запуску. У Render додайте внутрішній URL PostgreSQL до змінної середовища `DATABASE_URL` веб-сервісу.
 - Таблиця лідерів показує найкращий результат кожного нікнейму; при однакових балах вище буде швидший результат. Вихід із повноекранного режиму та приховування вкладки додаються до звіту організатора в Telegram.
+- Щоб отримувати результати ще й у групі, додайте бота до групи, дозвольте йому надсилати повідомлення та вкажіть `TELEGRAM_GROUP_CHAT_ID`. Залиште налаштованим `TELEGRAM_CHAT_ID`, щоб і далі отримувати повідомлення особисто.
 - Зберігайте доступи до бази даних і Telegram у змінних середовища, не додавайте їх у код.
 
 ---
@@ -89,7 +95,7 @@ Option A — Render / similar (quick)
   - Build Command: npm --prefix quiz ci
   - Start Command: npm --prefix quiz start
   - Root directory: / (repository root)
-  - Set environment variables: `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, plus any SMTP settings used as fallback.
+  - Set environment variables: `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_GROUP_CHAT_ID`, plus any SMTP settings used as fallback.
 
 Option B — Heroku
 - Add a Procfile in repository root (already present):
