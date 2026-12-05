@@ -490,6 +490,29 @@ h1 span {
 
 .prices b { color: var(--gold); }
 
+.ticket-link {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 12px;
+  padding: 11px 16px;
+  background: var(--ice);
+  color: #102437;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform .2s, background .2s;
+}
+
+.ticket-link:hover {
+  transform: translateY(-2px);
+  background: #d3f3ff;
+}
+
+.ticket-link span { color: #34566a; }
+
 .note {
   color: var(--muted);
   font-size: 13px;
